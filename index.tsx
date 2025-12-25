@@ -12,7 +12,8 @@ import {
   Activity,
   History,
   Ghost,
-  AlertTriangle
+  AlertTriangle,
+  Info
 } from 'lucide-react';
 
 // --- Types ---
@@ -52,7 +53,7 @@ body {
     90deg,
     rgba(255, 0, 0, 0.03),
     rgba(0, 255, 0, 0.01),
-    rgba(0, 0, 255, 0.03)
+    rgba(0, 255, 0, 0.03)
   );
   background-size: 100% 4px, 3px 100%;
   pointer-events: none;
@@ -103,6 +104,11 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #00ff41;
 }
+
+.custom-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #003b11 #0a0a0a;
+}
 `;
 
 const App: React.FC = () => {
@@ -110,15 +116,10 @@ const App: React.FC = () => {
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [cpuUsage, setCpuUsage] = useState(12);
-  const [apiKeyMissing, setApiKeyMissing] = useState(false);
+  const [debugInfo, setDebugInfo] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // 检测 API 密钥是否存在
-    if (!process.env.API_KEY || process.env.API_KEY === "") {
-      setApiKeyMissing(true);
-    }
-
     const saved = localStorage.getItem('hacker_chat_logs');
     if (saved) setMessages(JSON.parse(saved));
     
@@ -144,11 +145,6 @@ const App: React.FC = () => {
     e.preventDefault();
     if (!input.trim() || isTyping) return;
 
-    if (apiKeyMissing) {
-      alert("ERROR: API_KEY is missing in Environment Variables.");
-      return;
-    }
-
     const userMessage: Message = {
       role: 'user',
       text: input,
@@ -159,20 +155,23 @@ const App: React.FC = () => {
     setMessages(prev => [...prev, userMessage]);
     setInput('');
     setIsTyping(true);
+    setDebugInfo(null);
 
     try {
+      // 每次请求都重新初始化以确保获取最新 API_KEY
       const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+      
       const streamResponse = await ai.models.generateContentStream({
         model: 'gemini-3-flash-preview',
         contents: [
-          ...messages.map(m => ({
+          ...messages.slice(-10).map(m => ({
             role: m.role,
             parts: [{ text: m.text }]
           })),
           { role: 'user', parts: [{ text: input }] }
         ],
         config: {
-          systemInstruction: "You are the Gemini Mainframe AI. Respond like a cool, advanced hacker terminal. Be concise, slightly cryptic but helpful.",
+          systemInstruction: "You are the Gemini Mainframe AI. Use hacker slang and terminal-style responses. Be concise and cryptic but helpful.",
         }
       });
 
@@ -197,13 +196,18 @@ const App: React.FC = () => {
       }
     } catch (error: any) {
       console.error('Terminal Error:', error);
+      const errorMsg = error.message || "Unknown Connection Failure";
+      
       setMessages(prev => [...prev, {
         role: 'model',
-        text: `>> CRITICAL ERROR: ${error.message || 'CONNECTION FAILED'}. 
-Please check your Vercel Environment Variables and API status.`,
+        text: `>> CRITICAL ERROR: ACCESS DENIED. 
+>> REASON: ${errorMsg}
+>> ACTION: CHECK VERCEL ENVIRONMENT VARIABLES AND RE-DEPLOY.`,
         id: Date.now().toString(),
         timestamp: Date.now()
       }]);
+      
+      setDebugInfo(`ERROR DETECTED: ${errorMsg}`);
     } finally {
       setIsTyping(false);
     }
@@ -218,55 +222,60 @@ Please check your Vercel Environment Variables and API status.`,
       {/* Header */}
       <div className="flex justify-between items-center border-b border-[#003b11] pb-4 mb-4 terminal-glow z-10">
         <div className="flex items-center gap-2">
-          <Terminal className="w-5 h-5" />
-          <h1 className="text-xl font-bold tracking-widest uppercase">Gemini_Core_Terminal</h1>
+          <Terminal className="w-5 h-5 text-[#00ff41]" />
+          <h1 className="text-sm md:text-xl font-bold tracking-widest uppercase">Gemini_Mainframe_v3</h1>
         </div>
-        <div className="hidden md:flex items-center gap-6 text-[10px]">
+        <div className="hidden sm:flex items-center gap-6 text-[10px]">
           <div className="flex items-center gap-1">
             <Activity className="w-3 h-3 text-green-500" />
-            <span>STATUS: {apiKeyMissing ? 'OFFLINE' : 'ENCRYPTED'}</span>
+            <span>LINK: ESTABLISHED</span>
           </div>
           <div className="flex items-center gap-1">
             <Cpu className="w-3 h-3 text-cyan-400" />
-            <span>CORE_LOAD: {cpuUsage}%</span>
+            <span>CPU: {cpuUsage}%</span>
           </div>
         </div>
-        <button onClick={handleClear} className="hover:text-red-500 transition-colors p-1">
-          <Trash2 className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-4">
+          <button onClick={handleClear} className="hover:text-red-500 transition-colors p-1" title="Clear All Logs">
+            <Trash2 className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
-      {/* API Key Warning */}
-      {apiKeyMissing && (
-        <div className="z-20 bg-red-900/20 border border-red-500 p-4 mb-4 flex items-center gap-4 animate-pulse">
-          <AlertTriangle className="text-red-500 w-8 h-8" />
-          <div>
-            <p className="font-bold text-red-500">CRITICAL WARNING: API_KEY MISSING</p>
-            <p className="text-xs">Go to Vercel -> Settings -> Environment Variables and add 'API_KEY'.</p>
+      {/* Debug Warning if error occurs */}
+      {debugInfo && (
+        <div className="z-20 bg-red-900/10 border border-red-500/50 p-3 mb-4 rounded flex items-start gap-3 animate-pulse">
+          <AlertTriangle className="text-red-500 w-5 h-5 shrink-0" />
+          <div className="text-[10px] text-red-400 font-mono">
+            <p className="font-bold">SYSTEM_KERNEL_PANIC:</p>
+            <p>{debugInfo}</p>
+            <p className="mt-1 opacity-60 italic">Hint: Ensure API_KEY is set in Vercel and it supports 'gemini-3-flash-preview'.</p>
           </div>
         </div>
       )}
 
-      {/* Message Area */}
-      <div className="flex-1 overflow-y-auto space-y-4 mb-4 z-10 pr-2 custom-scroll">
+      {/* Chat Area */}
+      <div className="flex-1 overflow-y-auto space-y-6 mb-4 z-10 pr-2 custom-scroll">
         {messages.length === 0 && (
-          <div className="h-full flex flex-col items-center justify-center opacity-40 italic">
-             <Ghost className="w-12 h-12 mb-4" />
-             <p className="text-sm">INITIALIZING CONNECTION... AWAITING UPLINK.</p>
+          <div className="h-full flex flex-col items-center justify-center opacity-30 italic">
+             <Ghost className="w-12 h-12 mb-4 animate-bounce" />
+             <p className="text-xs tracking-[0.2em]">UPLINK READY. AWAITING COMMANDS...</p>
           </div>
         )}
         {messages.map((msg) => (
           <div key={msg.id} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-            <span className="text-[9px] opacity-40 mb-1 uppercase tracking-tighter">
-              {msg.role === 'user' ? 'ADMIN_UPLINK' : 'SYSTEM_REPLY'} // {new Date(msg.timestamp).toLocaleTimeString()}
-            </span>
-            <div className={`max-w-[85%] p-3 rounded border ${
+            <div className={`flex items-center gap-2 text-[8px] uppercase opacity-40 mb-1 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+              {msg.role === 'user' ? <History className="w-2 h-2" /> : <Settings className="w-2 h-2" />}
+              <span>{msg.role === 'user' ? 'Admin' : 'System'} // {new Date(msg.timestamp).toLocaleTimeString()}</span>
+            </div>
+            <div className={`max-w-[90%] md:max-w-[80%] p-4 rounded-sm border ${
               msg.role === 'user' 
-                ? 'bg-[#00ff41]/5 border-[#00ff41]/20' 
-                : 'bg-white/5 border-white/10 terminal-glow'
+                ? 'bg-[#00ff41]/5 border-[#00ff41]/20 text-[#00ff41]' 
+                : 'bg-white/5 border-white/10 text-white/90 terminal-glow'
             }`}>
-              <pre className="whitespace-pre-wrap font-['Fira_Code'] text-sm leading-relaxed">
-                {msg.role === 'model' && '> '}{msg.text}
+              <pre className="whitespace-pre-wrap font-['Fira_Code'] text-xs md:text-sm leading-relaxed">
+                {msg.role === 'model' && <span className="text-[#00ff41] mr-2">»</span>}
+                {msg.text}
                 {msg.role === 'model' && isTyping && msg.id === messages[messages.length - 1].id && (
                   <span className="inline-block w-2 h-4 bg-[#00ff41] ml-1 blink" />
                 )}
@@ -277,22 +286,40 @@ Please check your Vercel Environment Variables and API status.`,
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input */}
-      <form onSubmit={handleSubmit} className="relative z-10 flex items-center border border-[#003b11] rounded bg-black/80 focus-within:border-[#00ff41] transition-all">
-        <span className="pl-4 text-[#00ff41] font-bold">#</span>
+      {/* Input Form */}
+      <form onSubmit={handleSubmit} className="relative z-10 flex items-center border border-[#003b11] rounded bg-black/80 focus-within:border-[#00ff41] focus-within:ring-1 focus-within:ring-[#00ff41]/30 transition-all">
+        <div className="pl-4 text-[#00ff41] font-bold text-xs md:text-sm shrink-0">
+          root@gemini_v3:~#
+        </div>
         <input
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={apiKeyMissing ? "SYSTEM OFFLINE..." : "Execute command..."}
-          disabled={isTyping || apiKeyMissing}
-          className="bg-transparent border-none outline-none flex-1 p-4 text-[#00ff41] font-['Fira_Code']"
+          placeholder={isTyping ? "PROCESSING..." : "Input command..."}
+          disabled={isTyping}
+          className="bg-transparent border-none outline-none flex-1 p-3 md:p-4 text-[#00ff41] font-['Fira_Code'] text-xs md:text-sm placeholder:opacity-20"
           autoFocus
         />
-        <button type="submit" className="p-4 hover:text-white transition-colors disabled:opacity-20">
+        <button 
+          type="submit" 
+          disabled={isTyping || !input.trim()}
+          className="p-3 md:p-4 text-[#003b11] hover:text-[#00ff41] transition-colors disabled:opacity-20"
+        >
           <Send className="w-5 h-5" />
         </button>
       </form>
+
+      {/* Footer Info */}
+      <div className="mt-4 flex justify-between items-center text-[8px] opacity-20 z-10 font-mono tracking-widest">
+        <div className="flex gap-4">
+          <span>ENC: RSA-4096</span>
+          <span className="hidden sm:inline">OS: KERNEL-X64</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Info className="w-2 h-2" />
+          <span>AUTHORIZED ACCESS ONLY</span>
+        </div>
+      </div>
     </div>
   );
 };
